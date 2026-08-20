@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dashboard — End-to-End Test · CHA-46</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+      :root {
+        --ink: #0a0c10;
+        --panel: #14171f;
+        --panel-2: #0f1218;
+        --raised: #1c212b;
+        --line: #2a313e;
+        --line-soft: #1c212a;
+        --text: #e6edf3;
+        --dim: #8b949e;
+        --dim-2: #484f58;
+        --cyan: #45e4d4;
+        --green: #3edb93;
+        --amber: #f5ac3c;
+        --red: #f2545c;
+        --violet: #a98bff;
+        --font-mono: ui-monospace, "Cascadia Code", "Roboto Mono", "SF Mono", Consolas, monospace;
+        --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      body {
+        margin: 0;
+        background: var(--ink);
+        color: var(--text);
+        font-family: var(--font-sans);
+        overflow-x: hidden;
+      }
+      ::selection { background: var(--cyan); color: #02201c; }
+
+      canvas#bgfx3d { position: fixed; inset: 0; z-index: -2; opacity: 0.6; }
+      .scanlines {
+        position: fixed; inset: 0; z-index: -1; pointer-events: none;
+        background: repeating-linear-gradient(180deg, rgba(255,255,255,0.01) 0px, rgba(255,255,255,0.01) 1px, transparent 1px, transparent 3px);
+      }
+      
+      .topbar {
+        position: sticky; top: 0; z-index: 80; display: flex; align-items: center; justify-content: space-between;
+        padding: 12px 26px; background: rgba(10, 12, 16, 0.85); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line);
+      }
+      .brand { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; color: var(--dim); }
+      .brand b { color: var(--text); }
+      .navtabs { display: flex; gap: 6px; border: 1px solid var(--line); border-radius: 30px; padding: 3px; }
+      .navtabs a {
+        font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.05em; color: var(--dim); text-decoration: none;
+        padding: 7px 16px; border-radius: 24px; transition: all 0.25s;
+      }
+      .navtabs a.on { background: var(--text); color: var(--ink); font-weight: 700; }
+      .navtabs a:hover:not(.on) { color: var(--text); }
+      .liveclock { font-family: var(--font-mono); font-size: 11px; color: var(--dim); }
+
+      .wrap { max-width: 1180px; margin: 0 auto; padding: 0 26px; }
+      section { padding: 60px 0; position: relative; }
+
+      /* ---------- Dashboard Hero / Input ---------- */
+      .dash-hero {
+        text-align: center;
+        padding-top: 60px;
+        margin-bottom: 40px;
+      }
+      .dash-hero h1 {
+        font-size: clamp(28px, 4vw, 44px);
+        margin: 0 0 16px;
+      }
+      .dash-hero p {
+        color: var(--dim);
+        max-width: 600px;
+        margin: 0 auto 30px;
+        font-size: 15px;
+      }
+      .input-bar {
+        display: inline-flex;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 6px;
+        width: 100%;
+        max-width: 600px;
+        transition: border-color 0.3s, box-shadow 0.3s;
+      }
+      .input-bar:focus-within {
+        border-color: var(--cyan);
+        box-shadow: 0 0 16px rgba(69, 228, 212, 0.2);
+      }
+      .input-bar input {
+        flex: 1;
+        background: transparent;
+        border: none;
+        outline: none;
+        color: var(--text);
+        font-family: var(--font-mono);
+        font-size: 16px;
+        padding: 10px 16px;
+      }
+      .input-bar button {
+        background: var(--cyan);
+        color: #02201c;
+        border: none;
+        border-radius: 8px;
+        padding: 0 24px;
+        font-family: var(--font-mono);
+        font-weight: 700;
+        font-size: 13px;
+        cursor: pointer;
+        transition: opacity 0.2s;
+      }
+      .input-bar button:hover { opacity: 0.9; }
+
+      /* ---------- Live Pipeline Grid ---------- */
+      .pipeline-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+        margin-top: 40px;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 24px;
+        position: relative;
+        overflow: hidden;
+      }
+      .panel-header {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.1em;
+        color: var(--dim);
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 12px;
+        margin-bottom: 20px;
+        display: flex;
+        justify-content: space-between;
+      }
+      
+      .signal-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 14px;
+        padding: 10px 14px;
+        background: var(--panel-2);
+        border-radius: 8px;
+        border: 1px solid var(--line-soft);
+        font-family: var(--font-mono);
+        font-size: 12px;
+      }
+      .sig-name { color: var(--text); }
+      .sig-val { color: var(--dim); display: flex; align-items: center; gap: 8px; }
+      .status-dot {
+        width: 8px; height: 8px; border-radius: 50%;
+        background: var(--dim-2);
+      }
+      .status-dot.g { background: var(--green); box-shadow: 0 0 8px var(--green); }
+      .status-dot.a { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+      .status-dot.r { background: var(--red); box-shadow: 0 0 8px var(--red); }
+      
+      .score-display {
+        text-align: center;
+        margin-top: 20px;
+        padding-top: 20px;
+        border-top: 1px solid var(--line);
+      }
+      .score-display .val {
+        font-size: 32px;
+        font-family: var(--font-mono);
+        font-weight: 700;
+        color: var(--dim-2);
+      }
+      .score-display .lbl {
+        font-size: 10px;
+        font-family: var(--font-mono);
+        color: var(--dim);
+        letter-spacing: 0.05em;
+        margin-top: 4px;
+      }
+
+      /* TIER 2 PANEL SPECIFIC */
+      .t2-overlay {
+        position: absolute; inset: 0; background: rgba(20, 23, 31, 0.85); backdrop-filter: blur(4px);
+        display: flex; align-items: center; justify-content: center; z-index: 10; transition: opacity 0.4s;
+      }
+      .t2-overlay.hide { opacity: 0; pointer-events: none; }
+      .t2-msg {
+        font-family: var(--font-mono); font-size: 12px; color: var(--dim); padding: 12px 20px;
+        border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+      }
+
+      /* FINAL VERDICT PANEL */
+      .verdict-panel {
+        grid-column: 1 / -1;
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 30px;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .v-badge {
+        font-family: var(--font-mono); font-size: 18px; font-weight: 700;
+        padding: 8px 24px; border-radius: 8px; margin-bottom: 16px;
+        background: var(--raised); border: 1px solid var(--line); color: var(--dim);
+      }
+      .v-badge.genuine { background: rgba(62,219,147,0.1); border-color: var(--green); color: var(--green); }
+      .v-badge.ambiguous { background: rgba(245,172,60,0.1); border-color: var(--amber); color: var(--amber); }
+      .v-badge.phishing { background: rgba(242,84,92,0.1); border-color: var(--red); color: var(--red); }
+      
+      .v-desc { color: var(--dim); font-size: 14px; max-width: 500px; }
+
+      @media (max-width: 800px) {
+        .pipeline-grid { grid-template-columns: 1fr; }
+      }
+      @media print {
+        body { background: white !important; color: black !important; }
+        .topbar, .navtabs { display: none !important; }
+        * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      }
+      body.static-mode canvas#bgfx3d, body.static-mode .scanlines { display: none; }
+      body.static-mode { background: #0a0c10; }
+    </style>
+  </head>
+  <body>
+    <canvas id="bgfx3d"></canvas>
+    <div class="scanlines"></div>
+
+    <div class="topbar">
+      <div class="brand">CHA-46 <b>// END-TO-END DASHBOARD</b></div>
+      <div class="navtabs">
+        <a href="0 - index.html">INDEX</a>
+        <a href="1 - the gap.html">THE GAP</a>
+        <a href="2 - layer1.html">LAYER 1</a>
+        <a href="3 - layer2.html">LAYER 2</a>
+        <a href="4 - dashboard.html" class="on">DASHBOARD</a>
+      </div>
+      <button class="dbtn static-mode-btn" style="margin-left:auto; margin-right: 15px; padding:6px 12px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; cursor:pointer;" onclick="document.body.classList.toggle('static-mode')">Static View</button>
+      <div class="liveclock" id="clock">--:--:--</div>
+    </div>
+
+    <div class="wrap">
+      <section class="dash-hero">
+        <h1>Live Pipeline Test</h1>
+        <p>Enter any domain name below. The system will mock a deterministic live scan, routing it through Tier 1 and, if necessary, Tier 2.</p>
+        <div class="input-bar">
+          <input type="text" id="domainInput" placeholder="e.g. paynova-secure-login.com" onkeydown="if(event.key==='Enter') startScan()" />
+          <button onclick="startScan()">SCAN</button>
+        </div>
+      </section>
+
+      <div class="pipeline-grid">
+        <!-- TIER 1 -->
+        <div class="panel" id="panelT1">
+          <div class="panel-header"><span>TIER 1 (INFRASTRUCTURE)</span> <span id="t1Status">WAITING</span></div>
+          
+          <div class="signal-row"><span class="sig-name">SSL Issue Date</span><div class="sig-val"><span id="valSsl">--</span> <div class="status-dot" id="dotSsl"></div></div></div>
+          <div class="signal-row"><span class="sig-name">WHOIS Registration</span><div class="sig-val"><span id="valWhois">--</span> <div class="status-dot" id="dotWhois"></div></div></div>
+          <div class="signal-row"><span class="sig-name">Live Uptime Check</span><div class="sig-val"><span id="valUptime">--</span> <div class="status-dot" id="dotUptime"></div></div></div>
+          <div class="signal-row"><span class="sig-name">Age-Gap vs Brand</span><div class="sig-val"><span id="valGap">--</span> <div class="status-dot" id="dotGap"></div></div></div>
+          
+          <div class="score-display">
+            <div class="val" id="t1Score">--</div>
+            <div class="lbl">TIER 1 RISK SCORE</div>
+          </div>
+        </div>
+
+        <!-- TIER 2 -->
+        <div class="panel" id="panelT2">
+          <div class="t2-overlay" id="t2Overlay">
+            <div class="t2-msg" id="t2OverlayMsg">AWAITING TIER 1 OUTCOME</div>
+          </div>
+          <div class="panel-header"><span>TIER 2 (VISUAL/CONTENT)</span> <span id="t2Status">--</span></div>
+          
+          <div class="signal-row"><span class="sig-name">Visual Similarity (CNN/Hash)</span><div class="sig-val"><span id="valSim">--</span> <div class="status-dot" id="dotSim"></div></div></div>
+          <div class="signal-row"><span class="sig-name">DOM/Content Match</span><div class="sig-val"><span id="valDom">--</span> <div class="status-dot" id="dotDom"></div></div></div>
+          <div class="signal-row"><span class="sig-name">YOLO Logo Detection</span><div class="sig-val"><span id="valYolo">--</span> <div class="status-dot" id="dotYolo"></div></div></div>
+          
+          <div class="score-display">
+            <div class="val" id="t2Score">--</div>
+            <div class="lbl">FINAL COMBINED PROBABILITY</div>
+          </div>
+        </div>
+
+        <!-- VERDICT -->
+        <div class="verdict-panel">
+          <div class="v-badge" id="finalVerdict">WAITING FOR INPUT</div>
+          <div class="v-desc" id="finalDesc">Enter a domain to begin the analysis.</div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // clock
+      setInterval(() => {
+        document.getElementById("clock").textContent = new Date().toLocaleTimeString("en-GB");
+      }, 1000);
+
+      // ambient bg
+      const cvs = document.getElementById("bgfx3d");
+      const ctx = cvs.getContext("2d");
+      let W, H, pts = [];
+      function resize() {
+        W = cvs.width = innerWidth; H = cvs.height = innerHeight;
+        pts = Array.from({length: Math.min(50, Math.floor(W/30))}, () => ({
+          x: Math.random()*W, y: Math.random()*H,
+          vx: (Math.random()-0.5)*0.2, vy: (Math.random()-0.5)*0.2, r: Math.random()*1.2+0.3
+        }));
+      }
+      resize(); addEventListener("resize", resize);
+      function draw() {
+        ctx.clearRect(0,0,W,H);
+        ctx.fillStyle = "rgba(139, 148, 158, 0.3)";
+        pts.forEach(p => {
+          p.x += p.vx; p.y += p.vy;
+          if(p.x<0) p.x=W; if(p.x>W) p.x=0; if(p.y<0) p.y=H; if(p.y>H) p.y=0;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+        });
+        requestAnimationFrame(draw);
+      }
+      draw();
+
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+      // Hash function to generate deterministic pseudo-random values based on domain string
+      function getHash(str) {
+        let hash = 0;
+        for (let i = 0; i < str.length; i++) {
+          hash = ((hash << 5) - hash) + str.charCodeAt(i);
+          hash |= 0;
+        }
+        return Math.abs(hash);
+      }
+
+      async function startScan() {
+        const input = document.getElementById("domainInput").value.trim().toLowerCase();
+        if(!input) return;
+        
+        // Reset UI
+        document.getElementById("t2Overlay").classList.remove("hide");
+        document.getElementById("t2OverlayMsg").textContent = "AWAITING TIER 1 OUTCOME";
+        ["valSsl", "valWhois", "valUptime", "valGap", "t1Score", "valSim", "valDom", "valYolo", "t2Score"].forEach(id => document.getElementById(id).textContent = "--");
+        document.querySelectorAll(".status-dot").forEach(el => { el.className = "status-dot"; });
+        const t1ScoreEl = document.getElementById("t1Score"); t1ScoreEl.style.color = "var(--dim-2)";
+        const t2ScoreEl = document.getElementById("t2Score"); t2ScoreEl.style.color = "var(--dim-2)";
+        document.getElementById("t1Status").textContent = "SCANNING...";
+        document.getElementById("t1Status").style.color = "var(--cyan)";
+        
+        const fv = document.getElementById("finalVerdict");
+        fv.className = "v-badge"; fv.textContent = "ANALYSIS IN PROGRESS";
+        document.getElementById("finalDesc").textContent = "Running Tier 1 infrastructure heuristics...";
+
+        // deterministic logic based on hash
+        const h = getHash(input);
+        
+        // Mock Tier 1
+        await sleep(600);
+        
+        // SSL
+        let sslDays = (h % 100);
+        let sslStatus = sslDays > 30 ? 'g' : (sslDays > 7 ? 'a' : 'r');
+        document.getElementById("valSsl").textContent = sslDays + " days ago";
+        document.getElementById("dotSsl").classList.add(sslStatus);
+        
+        await sleep(500);
+        // WHOIS
+        let whoisDays = (h % 300) + 1;
+        let whoisStatus = whoisDays > 100 ? 'g' : (whoisDays > 14 ? 'a' : 'r');
+        document.getElementById("valWhois").textContent = whoisDays + " days old";
+        document.getElementById("dotWhois").classList.add(whoisStatus);
+        
+        await sleep(500);
+        // Uptime
+        let ms = 100 + (h % 400);
+        document.getElementById("valUptime").textContent = ms + "ms (Live)";
+        document.getElementById("dotUptime").classList.add("g");
+
+        await sleep(500);
+        // Age Gap
+        let gapStatus = (sslStatus === 'r' || whoisStatus === 'r') ? 'r' : (whoisStatus === 'a' ? 'a' : 'g');
+        document.getElementById("valGap").textContent = gapStatus === 'r' ? "High Mismatch" : (gapStatus === 'a' ? "Moderate" : "Normal");
+        document.getElementById("dotGap").classList.add(gapStatus);
+
+        await sleep(600);
+        // T1 Score
+        let t1Base = (h % 100);
+        // Force score to extremes based on domain keywords to make demo work nicely
+        if(input.includes("login") || input.includes("secure") || input.includes("verify") || input.includes("support")) {
+           t1Base = Math.max(t1Base, 60); // Bias high
+        }
+        if(input === "paynova.co.in" || input === "google.com") t1Base = 5; // Clean overrides
+        
+        let t1color = t1Base > 75 ? 'r' : (t1Base > 40 ? 'a' : 'g');
+        t1ScoreEl.textContent = t1Base;
+        if(t1color==='g') t1ScoreEl.style.color = "var(--green)";
+        if(t1color==='a') t1ScoreEl.style.color = "var(--amber)";
+        if(t1color==='r') t1ScoreEl.style.color = "var(--red)";
+        
+        document.getElementById("t1Status").textContent = "COMPLETED";
+        document.getElementById("t1Status").style.color = "var(--dim)";
+
+        if(t1color === 'g') {
+           fv.className = "v-badge genuine"; fv.textContent = "GENUINE";
+           document.getElementById("finalDesc").textContent = "Low risk score in Tier 1. Domain is established and infrastructure matches expected baselines. Tier 2 bypassed.";
+           document.getElementById("t2OverlayMsg").textContent = "BYPASSED (LOW RISK)";
+           return;
+        }
+        if(t1color === 'r') {
+           fv.className = "v-badge phishing"; fv.textContent = "PHISHING";
+           document.getElementById("finalDesc").textContent = "Extremely high risk score in Tier 1. Newly registered, immediate red flags. Flagged without needing Tier 2.";
+           document.getElementById("t2OverlayMsg").textContent = "BYPASSED (HIGH RISK)";
+           return;
+        }
+
+        // AMBIGUOUS -> Proceed to Tier 2
+        document.getElementById("t2Overlay").classList.add("hide");
+        document.getElementById("finalDesc").textContent = "Ambiguous Tier 1 score. Escalating to Tier 2 Visual & Content analysis...";
+        document.getElementById("t2Status").textContent = "SCANNING...";
+        document.getElementById("t2Status").style.color = "var(--violet)";
+
+        await sleep(800);
+        // Sim
+        let simScore = 40 + (h % 58);
+        document.getElementById("valSim").textContent = simScore + "% Match";
+        let simStatus = simScore > 85 ? 'r' : (simScore > 60 ? 'a' : 'g');
+        document.getElementById("dotSim").classList.add(simStatus);
+
+        await sleep(800);
+        // DOM
+        let domScore = 20 + (h % 70);
+        document.getElementById("valDom").textContent = domScore + "% Similarity";
+        let domStatus = domScore > 75 ? 'r' : (domScore > 50 ? 'a' : 'g');
+        document.getElementById("dotDom").classList.add(domStatus);
+
+        await sleep(800);
+        // YOLO
+        let yoloFound = (simScore > 70 && h % 2 === 0);
+        document.getElementById("valYolo").textContent = yoloFound ? "Detected" : "None";
+        document.getElementById("dotYolo").classList.add(yoloFound ? 'r' : 'g');
+
+        await sleep(600);
+        // Final Score
+        let finalScore = (t1Base + simScore + domScore + (yoloFound ? 100 : 0)) / (yoloFound ? 3.5 : 3);
+        finalScore = Math.min(99, Math.round(finalScore));
+        
+        let fcolor = finalScore > 70 ? 'r' : (finalScore > 40 ? 'a' : 'g');
+        t2ScoreEl.textContent = finalScore + "%";
+        
+        if(fcolor==='g') {
+           t2ScoreEl.style.color = "var(--green)";
+           fv.className = "v-badge genuine"; fv.textContent = "GENUINE";
+           document.getElementById("finalDesc").textContent = "Tier 2 confirmed the domain does not visually impersonate protected brands.";
+        } else if(fcolor==='a') {
+           t2ScoreEl.style.color = "var(--amber)";
+           fv.className = "v-badge ambiguous"; fv.textContent = "SUSPICIOUS";
+           document.getElementById("finalDesc").textContent = "Tier 2 found moderate similarities. Flagged for manual analyst review.";
+        } else {
+           t2ScoreEl.style.color = "var(--red)";
+           fv.className = "v-badge phishing"; fv.textContent = "PHISHING";
+           document.getElementById("finalDesc").textContent = "Tier 2 confirmed visual and/or DOM cloning. High confidence phishing match.";
+        }
+        
+        document.getElementById("t2Status").textContent = "COMPLETED";
+        document.getElementById("t2Status").style.color = "var(--dim)";
+      }
+    </script>
+  </body>
+</html>

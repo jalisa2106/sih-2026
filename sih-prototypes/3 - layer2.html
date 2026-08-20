@@ -1,0 +1,1650 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Layer 2 — Tier 2 + YOLO Fallback · CHA-46</title>
+    <style>
+      :root {
+        --ink: #07060f;
+        --panel: #0e0c1a;
+        --panel-2: #0a0814;
+        --raised: #161228;
+        --line: #241e3a;
+        --line-soft: #181430;
+        --text: #ece9f5;
+        --dim: #8b84a8;
+        --dim-2: #524a72;
+        --violet: #a98bff;
+        --violet-2: #5c42b8;
+        --amber: #f5ac3c;
+        --red: #f2545c;
+        --green: #3edb93;
+        --cyan: #45e4d4;
+        --font-mono:
+          ui-monospace, "Cascadia Code", "Roboto Mono", "SF Mono", Consolas,
+          monospace;
+        --font-sans:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+          Arial, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        background: var(--ink);
+        color: var(--text);
+        font-family: var(--font-sans);
+        overflow-x: hidden;
+      }
+      ::selection {
+        background: var(--violet);
+        color: #160c33;
+      }
+
+      canvas#bgfx {
+        position: fixed;
+        inset: 0;
+        z-index: -2;
+        opacity: 0.55;
+      }
+      .scanlines {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background: repeating-linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.012) 0px,
+          rgba(255, 255, 255, 0.012) 1px,
+          transparent 1px,
+          transparent 3px
+        );
+      }
+      .vignette {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        background: radial-gradient(
+          1200px 700px at 50% 0%,
+          transparent 40%,
+          rgba(0, 0, 0, 0.55) 100%
+        );
+      }
+
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 80;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 26px;
+        background: rgba(7, 6, 15, 0.82);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        color: var(--dim);
+      }
+      .brand b {
+        color: var(--text);
+      }
+      .navtabs {
+        display: flex;
+        gap: 6px;
+        border: 1px solid var(--line);
+        border-radius: 30px;
+        padding: 3px;
+      }
+      .navtabs a {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.05em;
+        color: var(--dim);
+        text-decoration: none;
+        padding: 7px 16px;
+        border-radius: 24px;
+        transition: all 0.25s;
+      }
+      .navtabs a.on {
+        background: var(--violet);
+        color: #160c33;
+        font-weight: 700;
+      }
+      .navtabs a:hover:not(.on) {
+        color: var(--text);
+      }
+      .liveclock {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--dim);
+      }
+
+      .wrap {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 0 26px;
+      }
+      section {
+        padding: 100px 0;
+        position: relative;
+      }
+      .eyebrow {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: var(--violet);
+        margin: 0 0 14px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .eyebrow::before {
+        content: "";
+        width: 22px;
+        height: 1px;
+        background: var(--violet);
+      }
+      h2 {
+        font-size: clamp(22px, 3vw, 32px);
+        margin: 0 0 8px;
+        letter-spacing: -0.01em;
+      }
+      .lede {
+        color: var(--dim);
+        max-width: 560px;
+        font-size: 14px;
+        margin: 0 0 46px;
+      }
+
+      .reveal {
+        opacity: 0;
+        transform: translateY(26px);
+        transition:
+          opacity 0.8s ease,
+          transform 0.8s ease;
+      }
+      .reveal.in {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      /* ---------- arrival hero ---------- */
+      .hero {
+        min-height: 80vh;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding-top: 40px;
+        position: relative;
+        overflow: hidden;
+      }
+      .hero .kicker {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--dim);
+        letter-spacing: 0.14em;
+        margin-bottom: 18px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .kicker .pulse {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--violet);
+        box-shadow: 0 0 12px var(--violet);
+        animation: pulse 1.8s infinite;
+      }
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.4;
+          transform: scale(1.5);
+        }
+      }
+      .hero h1 {
+        font-family: var(--font-mono);
+        font-weight: 700;
+        font-size: clamp(32px, 5.6vw, 58px);
+        line-height: 1.06;
+        letter-spacing: -0.015em;
+        margin: 0 0 22px;
+        max-width: 920px;
+      }
+      .hero h1 .g {
+        background: linear-gradient(90deg, var(--violet), #d8cbff);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .hero p.sub {
+        color: var(--dim);
+        max-width: 580px;
+        font-size: 15.5px;
+        margin: 0 0 30px;
+      }
+      .arrival-strip {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px 20px;
+        width: fit-content;
+        background: linear-gradient(
+          90deg,
+          rgba(169, 139, 255, 0.08),
+          transparent
+        );
+      }
+      .arrival-strip .tag {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--dim-2);
+        letter-spacing: 0.06em;
+      }
+      .arrival-strip b {
+        font-family: var(--font-mono);
+        font-size: 13px;
+        color: var(--violet);
+      }
+      .arrival-track {
+        position: absolute;
+        right: 0;
+        top: 20%;
+        bottom: 20%;
+        width: 44%;
+        pointer-events: none;
+        opacity: 0.7;
+      }
+
+      /* ---------- flow container reused pattern ---------- */
+      .flow-scroll {
+        overflow-x: auto;
+        overflow-y: visible;
+        padding-bottom: 14px;
+        -webkit-overflow-scrolling: touch;
+      }
+      .flow-container {
+        position: relative;
+        width: 100%;
+        padding-top: 21.6%;
+        min-width: 640px;
+      }
+      .flow-svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      .flow-path {
+        fill: none;
+        stroke-width: 2.5;
+        stroke-dasharray: 1000;
+        stroke-dashoffset: 1000;
+        transition: stroke-dashoffset 2s cubic-bezier(0.2, 0.6, 0.2, 1);
+      }
+      .in .flow-path {
+        stroke-dashoffset: 0;
+      }
+      .particle {
+        filter: url(#glowv);
+      }
+      .node {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        width: 180px;
+        text-align: center;
+      }
+      .node .card {
+        border: 1px solid var(--line);
+        background: var(--panel);
+        border-radius: 14px;
+        padding: 16px 12px 14px;
+        transition:
+          border-color 0.35s,
+          box-shadow 0.35s,
+          transform 0.3s;
+        position: relative;
+      }
+      .node .idx {
+        position: absolute;
+        top: 8px;
+        left: 10px;
+        font-family: var(--font-mono);
+        font-size: 9px;
+        color: var(--dim-2);
+      }
+      .node .dot {
+        position: absolute;
+        top: 9px;
+        right: 10px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--dim-2);
+        transition: all 0.3s;
+      }
+      .node .ic {
+        font-family: var(--font-mono);
+        font-size: 20px;
+        margin: 6px 0 8px;
+        color: var(--dim);
+        transition: color 0.3s;
+      }
+      .node h5 {
+        margin: 0;
+        font-size: 12.5px;
+        line-height: 1.3;
+      }
+      .node .tip {
+        position: absolute;
+        bottom: calc(100% + 10px);
+        left: 50%;
+        transform: translateX(-50%) translateY(6px);
+        width: 200px;
+        background: var(--raised);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 11px;
+        color: var(--dim);
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 0.25s,
+          transform 0.25s;
+        z-index: 5;
+      }
+      .node:hover .tip {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+      .node:hover .card {
+        transform: translateY(-4px);
+      }
+      .node.scanning .card {
+        border-color: var(--violet);
+        box-shadow:
+          0 0 0 1px var(--violet),
+          0 0 26px rgba(169, 139, 255, 0.32);
+      }
+      .node.scanning .dot {
+        background: var(--violet);
+        box-shadow: 0 0 10px var(--violet);
+      }
+      .node.scanning .ic {
+        color: var(--violet);
+      }
+      .node.done .card {
+        border-color: var(--green);
+      }
+      .node.done .dot {
+        background: var(--green);
+        box-shadow: 0 0 8px var(--green);
+      }
+      .node.done .ic {
+        color: var(--green);
+      }
+      .node.skip .card {
+        opacity: 0.35;
+      }
+      .node.lastresort .card {
+        border-style: dashed;
+      }
+      .node .flagtxt {
+        display: block;
+        font-family: var(--font-mono);
+        font-size: 8.5px;
+        color: var(--amber);
+        letter-spacing: 0.03em;
+        margin-top: 6px;
+      }
+
+      /* ---------- screenshot diff panel (signature visual) ---------- */
+      .diff-panel {
+        display: flex;
+        gap: 20px;
+        align-items: center;
+        flex-wrap: wrap;
+        justify-content: center;
+        margin-top: 54px;
+      }
+      .browser {
+        width: 280px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+        background: var(--panel);
+        position: relative;
+      }
+      .browser .bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 10px;
+        background: var(--raised);
+        border-bottom: 1px solid var(--line);
+      }
+      .browser .bar .d {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--line);
+      }
+      .browser .bar .url {
+        font-family: var(--font-mono);
+        font-size: 9px;
+        color: var(--dim-2);
+        margin-left: 6px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .browser .canvas-mock {
+        height: 190px;
+        position: relative;
+        overflow: hidden;
+        background: linear-gradient(160deg, #171130, #100c22);
+      }
+      .browser .mockrow {
+        position: absolute;
+        left: 14px;
+        right: 14px;
+        height: 8px;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .browser .logo-box {
+        position: absolute;
+        top: 16px;
+        left: 14px;
+        width: 54px;
+        height: 16px;
+        border-radius: 4px;
+        background: rgba(169, 139, 255, 0.18);
+        border: 1px solid rgba(169, 139, 255, 0.4);
+      }
+      .scan-sweep {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 40px;
+        background: linear-gradient(
+          90deg,
+          transparent,
+          rgba(169, 139, 255, 0.35),
+          transparent
+        );
+        left: -40px;
+        animation: sweep 2.6s linear infinite;
+      }
+      @keyframes sweep {
+        0% {
+          left: -40px;
+        }
+        100% {
+          left: 100%;
+        }
+      }
+      .match-box {
+        position: absolute;
+        border: 1.5px solid var(--amber);
+        border-radius: 4px;
+        opacity: 0;
+        transition: opacity 0.4s;
+        box-shadow: 0 0 12px rgba(245, 172, 60, 0.5);
+      }
+      .match-box.show {
+        opacity: 1;
+      }
+      .sim-readout {
+        text-align: center;
+        min-width: 130px;
+      }
+      .sim-readout .pct {
+        font-family: var(--font-mono);
+        font-size: 34px;
+        color: var(--violet);
+      }
+      .sim-readout .lbl {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--dim-2);
+        letter-spacing: 0.06em;
+        margin-top: 2px;
+      }
+      .sim-arrow {
+        font-family: var(--font-mono);
+        font-size: 20px;
+        color: var(--dim-2);
+      }
+
+      /* ---------- scan bar ---------- */
+      .scan-bar {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-top: 46px;
+        padding: 18px 22px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--panel);
+      }
+      .scan-bar .lbl {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--dim-2);
+        letter-spacing: 0.06em;
+      }
+      .domain-btns {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .dbtn {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        padding: 8px 13px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        color: var(--dim);
+        cursor: pointer;
+        transition: all 0.2s;
+      }
+      .dbtn:hover {
+        border-color: var(--violet);
+        color: var(--text);
+      }
+      .dbtn.sel {
+        border-color: var(--violet);
+        color: var(--violet);
+        background: rgba(169, 139, 255, 0.08);
+      }
+      .runbtn {
+        margin-left: auto;
+        font-family: var(--font-mono);
+        font-weight: 700;
+        font-size: 12.5px;
+        letter-spacing: 0.03em;
+        padding: 11px 22px;
+        border-radius: 9px;
+        border: none;
+        background: var(--violet);
+        color: #160c33;
+        cursor: pointer;
+        transition:
+          box-shadow 0.2s,
+          transform 0.15s;
+      }
+      .runbtn:hover {
+        box-shadow: 0 0 22px rgba(169, 139, 255, 0.4);
+      }
+      .runbtn:active {
+        transform: scale(0.97);
+      }
+      .runbtn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+        box-shadow: none;
+      }
+      .status-line {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        color: var(--dim);
+        margin-top: 14px;
+        min-height: 16px;
+      }
+      .status-line .live {
+        color: var(--violet);
+      }
+
+      /* ---------- decision 2 + yolo ---------- */
+      .decision2-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        margin: 50px 0 30px;
+      }
+      .diamond2 {
+        width: 150px;
+        height: 150px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        transform: rotate(45deg);
+        border-radius: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition:
+          border-color 0.4s,
+          box-shadow 0.4s;
+      }
+      .diamond2 span {
+        transform: rotate(-45deg);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        text-align: center;
+        color: var(--dim);
+        padding: 0 10px;
+      }
+      .diamond2.lit {
+        border-color: var(--amber);
+        box-shadow: 0 0 30px rgba(245, 172, 60, 0.3);
+      }
+      .drop2 {
+        width: 2px;
+        height: 34px;
+        background: var(--line);
+      }
+
+      .yolo-scene {
+        display: flex;
+        gap: 26px;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        margin-top: 20px;
+      }
+      .yolo-frame {
+        width: 300px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+        background: var(--panel);
+      }
+      .yolo-frame .bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 10px;
+        background: var(--raised);
+        border-bottom: 1px solid var(--line);
+      }
+      .yolo-frame .bar .d {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--line);
+      }
+      .yolo-frame .bar .url {
+        font-family: var(--font-mono);
+        font-size: 9px;
+        color: var(--dim-2);
+      }
+      .yolo-canvas {
+        height: 200px;
+        position: relative;
+        background: linear-gradient(160deg, #171130, #100c22);
+        overflow: hidden;
+      }
+      .yolo-box {
+        position: absolute;
+        top: 22px;
+        left: 24px;
+        width: 70px;
+        height: 22px;
+        border: 2px solid var(--red);
+        border-radius: 3px;
+        stroke-dasharray: 200;
+        opacity: 0;
+        transition: opacity 0.4s;
+        box-shadow: 0 0 16px rgba(242, 84, 92, 0.6);
+      }
+      .yolo-box.show {
+        opacity: 1;
+      }
+      .yolo-tag {
+        position: absolute;
+        top: -20px;
+        left: 0;
+        font-family: var(--font-mono);
+        font-size: 8.5px;
+        color: var(--red);
+        white-space: nowrap;
+        background: rgba(9, 6, 15, 0.85);
+        padding: 1px 4px;
+        border-radius: 3px;
+      }
+      .yolo-caption {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--dim);
+        max-width: 220px;
+      }
+      .yolo-caption b {
+        color: var(--red);
+      }
+
+      /* ---------- final dashboard ---------- */
+      .final-wrap {
+        border: 1px solid var(--violet-2);
+        border-radius: 18px;
+        padding: 34px 30px;
+        margin-top: 20px;
+        background: linear-gradient(
+          160deg,
+          rgba(169, 139, 255, 0.09),
+          var(--panel)
+        );
+      }
+      .final-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 26px;
+        margin-bottom: 26px;
+      }
+      .final-gauge {
+        --deg: 0deg;
+        --gc: var(--dim-2);
+        width: 120px;
+        height: 120px;
+        border-radius: 50%;
+        position: relative;
+        background: conic-gradient(var(--gc) var(--deg), var(--line-soft) 0deg);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .final-gauge::before {
+        content: "";
+        width: 96px;
+        height: 96px;
+        border-radius: 50%;
+        background: var(--panel-2);
+        position: absolute;
+      }
+      .final-gauge .fnum {
+        position: relative;
+        font-family: var(--font-mono);
+        font-size: 26px;
+        z-index: 1;
+      }
+      .final-score-block {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+      }
+      .final-verdict-text {
+        font-family: var(--font-mono);
+        font-size: 20px;
+        font-weight: 700;
+        transition: color 0.4s;
+      }
+      .final-verdict-text .sub {
+        display: block;
+        font-size: 11.5px;
+        color: var(--dim);
+        font-family: var(--font-sans);
+        font-weight: 400;
+        margin-top: 4px;
+      }
+      .evidence-row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 20px;
+      }
+      .evidence {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--dim);
+        border: 1px solid var(--line);
+        padding: 7px 12px;
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--panel-2);
+        transition: all 0.3s;
+      }
+      .evidence.on {
+        color: var(--violet);
+        border-color: var(--violet-2);
+        box-shadow: 0 0 10px rgba(169, 139, 255, 0.2);
+      }
+      .export-row {
+        display: flex;
+        gap: 10px;
+      }
+      .export-btn {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        padding: 9px 15px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        color: var(--dim);
+      }
+
+      /* ---------- footer strips ---------- */
+      .strip-title {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.1em;
+        color: var(--dim-2);
+        text-transform: uppercase;
+        margin-bottom: 14px;
+      }
+      .tag-row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 44px;
+      }
+      .tag-chip {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--dim);
+        border: 1px solid var(--line);
+        padding: 7px 12px;
+        border-radius: 20px;
+        background: var(--panel);
+      }
+      .future-card {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 24px 26px;
+        background: var(--panel);
+        display: flex;
+        gap: 18px;
+        align-items: flex-start;
+        margin-bottom: 44px;
+      }
+      .future-card .fbadge {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--dim-2);
+        border: 1px dashed var(--line);
+        padding: 4px 8px;
+        border-radius: 6px;
+        white-space: nowrap;
+      }
+      .future-card h5 {
+        margin: 0 0 6px;
+        font-size: 14px;
+      }
+      .future-card p {
+        margin: 0;
+        font-size: 12.5px;
+        color: var(--dim);
+        max-width: 640px;
+      }
+      .backlink {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--dim);
+        text-decoration: none;
+        border: 1px solid var(--line);
+        padding: 10px 18px;
+        border-radius: 9px;
+        transition: all 0.2s;
+      }
+      .backlink:hover {
+        color: var(--text);
+        border-color: var(--violet);
+      }
+
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 26px 0 50px;
+        text-align: center;
+        color: var(--dim-2);
+        font-family: var(--font-mono);
+        font-size: 11px;
+      }
+
+      @media (max-width: 720px) {
+        section {
+          padding: 70px 0;
+        }
+        .arrival-track {
+          display: none;
+        }
+      }
+      @media print {
+        body { background: white !important; color: black !important; }
+        .topbar, .navtabs, .static-mode-btn { display: none !important; }
+        * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      }
+      body.static-mode canvas#bgfx, body.static-mode .scanlines, body.static-mode .vignette { display: none; }
+      body.static-mode { background: #07060f; }
+
+      /* ---------- spot the diff hover ---------- */
+      .std-container {
+        display: flex;
+        gap: 30px;
+        justify-content: center;
+        flex-wrap: wrap;
+        margin-top: 20px;
+      }
+      .std-panel {
+        width: 320px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--panel);
+        overflow: hidden;
+        position: relative;
+        text-align: left;
+      }
+      .std-bar {
+        padding: 8px 12px;
+        background: var(--raised);
+        border-bottom: 1px solid var(--line);
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--dim-2);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .std-bar .dot {
+        width: 8px; height: 8px; border-radius: 50%; background: var(--line);
+      }
+      .std-content {
+        height: 220px;
+        background: linear-gradient(160deg, #171130, #100c22);
+        position: relative;
+        cursor: crosshair;
+      }
+      .std-box {
+        position: absolute;
+        border: 2px dashed var(--violet);
+        background: rgba(169, 139, 255, 0.15);
+        border-radius: 4px;
+        opacity: 0;
+        transition: opacity 0.3s;
+        pointer-events: none;
+      }
+      .std-panel:hover .std-box {
+        opacity: 1;
+      }
+      .std-logo {
+        position: absolute;
+        top: 20px; left: 20px;
+        width: 80px; height: 24px;
+        background: rgba(255,255,255,0.05);
+        border-radius: 4px;
+      }
+      .std-form {
+        position: absolute;
+        top: 70px; left: 20px; right: 20px; height: 120px;
+        background: rgba(255,255,255,0.02);
+        border: 1px solid rgba(255,255,255,0.05);
+        border-radius: 6px;
+      }
+      .std-btn {
+        position: absolute;
+        bottom: 20px; left: 40px; right: 40px; height: 30px;
+        background: var(--violet);
+        border-radius: 4px;
+        opacity: 0.8;
+      }
+      .std-hint {
+        text-align: center;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--dim-2);
+        margin-top: 15px;
+        letter-spacing: 0.05em;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="bgfx"></canvas>
+    <div class="scanlines"></div>
+    <div class="vignette"></div>
+
+    <div class="topbar">
+      <div class="brand">CHA-46 <b>// PHISHING LOOKALIKE DETECTION</b></div>
+      <div class="navtabs">
+        <a href="0 - index.html">INDEX</a>
+        <a href="1 - the gap.html">THE GAP</a>
+        <a href="2 - layer1.html">LAYER 1</a>
+        <a href="3 - layer2.html" class="on">LAYER 2</a>
+        <a href="4 - dashboard.html">DASHBOARD</a>
+      </div>
+      <button class="dbtn static-mode-btn" style="margin-left:auto; margin-right: 15px;" onclick="document.body.classList.toggle('static-mode')">Static View</button>
+      <div class="liveclock" id="clock">--:--:--</div>
+    </div>
+
+    <div class="wrap">
+      <!-- ARRIVAL HERO -->
+      <section class="hero">
+        <svg
+          class="arrival-track"
+          viewBox="0 0 400 300"
+          preserveAspectRatio="none"
+        >
+          <defs>
+            <filter id="glowa" x="-80%" y="-80%" width="260%" height="260%">
+              <feGaussianBlur stdDeviation="4" result="b" />
+              <feMerge>
+                <feMergeNode in="b" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+          <path
+            id="arrPath"
+            d="M0,150 Q140,60 260,150 T400,150"
+            stroke="#A98BFF"
+            fill="none"
+            stroke-width="1.5"
+            opacity=".4"
+          />
+          <circle r="4" fill="#A98BFF" filter="url(#glowa)">
+            <animateMotion dur="3.5s" repeatCount="indefinite">
+              <mpath href="#arrPath" />
+            </animateMotion>
+          </circle>
+          <circle r="4" fill="#A98BFF" filter="url(#glowa)" opacity=".5">
+            <animateMotion dur="3.5s" begin="1.2s" repeatCount="indefinite">
+              <mpath href="#arrPath" />
+            </animateMotion>
+          </circle>
+        </svg>
+        <div class="kicker">
+          <span class="pulse"></span>ARRIVING FROM THE GATE — AMBIGUOUS CASE
+        </div>
+        <h1>
+          Layer 2 — the cases<br />Tier 1 couldn't
+          <span class="g">call with confidence.</span>
+        </h1>
+        <p class="sub">
+          Slower, deeper, deliberately rare. Screenshot &amp; content similarity
+          first — a logo-detection fallback only if it's still unclear.
+        </p>
+        <div class="arrival-strip">
+          <span class="tag">CANDIDATE IN TRANSIT</span>
+          <b id="arrivalDomain">paynova-support.info</b>
+        </div>
+      </section>
+
+      <!-- SPOT THE DIFFERENCE -->
+      <section id="spot-the-diff">
+        <div class="eyebrow reveal" style="justify-content: center;">Human vs Machine Vision</div>
+        <h2 class="reveal" style="text-align: center;">Spot The Pixel-Level Differences</h2>
+        <p class="lede reveal" style="margin: 0 auto 40px; text-align: center;">
+          To a human, these look identical. To a perceptual hashing algorithm, they are mathematically distinct. Hover to reveal the injected tracking pixels and altered DOM paddings.
+        </p>
+        <div class="std-container reveal">
+          <div class="std-panel">
+            <div class="std-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span> paynova.co.in (Genuine)</div>
+            <div class="std-content">
+              <div class="std-logo"></div>
+              <div class="std-form">
+                <div style="position:absolute; top: 15px; left: 15px; right: 15px; height: 30px; background: rgba(255,255,255,0.05); border-radius: 4px;"></div>
+                <div style="position:absolute; top: 55px; left: 15px; right: 15px; height: 30px; background: rgba(255,255,255,0.05); border-radius: 4px;"></div>
+                <div class="std-btn"></div>
+              </div>
+            </div>
+          </div>
+          <div class="std-panel">
+            <div class="std-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span> paynova-support.info (Clone)</div>
+            <div class="std-content">
+              <div class="std-logo"></div>
+              <div class="std-form" style="top: 72px;"> <!-- 2px difference -->
+                <div style="position:absolute; top: 15px; left: 15px; right: 15px; height: 30px; background: rgba(255,255,255,0.05); border-radius: 4px;"></div>
+                <div style="position:absolute; top: 55px; left: 15px; right: 15px; height: 30px; background: rgba(255,255,255,0.05); border-radius: 4px;"></div>
+                <div class="std-btn" style="background: #a080ff;"></div> <!-- Slight color shift -->
+              </div>
+              <div style="position:absolute; bottom: 5px; right: 5px; width: 1px; height: 1px; background: rgba(255,255,255,0.1);"></div> <!-- Tracking pixel -->
+              
+              <!-- Hover Reveal Boxes -->
+              <div class="std-box" style="top: 68px; left: 16px; width: 288px; height: 128px;"></div>
+              <div class="std-box" style="bottom: 88px; left: 56px; width: 208px; height: 38px;"></div>
+              <div class="std-box" style="bottom: 2px; right: 2px; width: 8px; height: 8px;"></div>
+            </div>
+          </div>
+        </div>
+        <div class="std-hint reveal">HOVER OVER THE CLONE PANEL TO REVEAL DIFFERENCES</div>
+      </section>
+
+      <!-- TIER 2 PIPELINE -->
+      <section id="pipeline2">
+        <div class="eyebrow reveal">Tier 2</div>
+        <h2 class="reveal">Visual &amp; Content Similarity</h2>
+        <p class="lede reveal">
+          Reserved only for domains Layer 1 could not confidently classify.
+        </p>
+
+        <div class="flow-scroll">
+          <div class="flow-container reveal" id="pipe2Scene">
+            <svg viewBox="0 0 1200 260" class="flow-svg" id="pipe2Svg">
+              <defs>
+                <filter id="glowv" x="-80%" y="-80%" width="260%" height="260%">
+                  <feGaussianBlur stdDeviation="4" result="b" />
+                  <feMerge>
+                    <feMergeNode in="b" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <path
+                id="tier2path"
+                class="flow-path"
+                d="M120,130 Q280,55 440,130 T760,130 T1080,130"
+                stroke="#A98BFF"
+                pathLength="1000"
+              />
+              <circle r="4" fill="#A98BFF" class="particle">
+                <animateMotion dur="4s" repeatCount="indefinite">
+                  <mpath href="#tier2path" />
+                </animateMotion>
+              </circle>
+              <circle r="4" fill="#A98BFF" class="particle" opacity=".5">
+                <animateMotion dur="4s" begin="1.3s" repeatCount="indefinite">
+                  <mpath href="#tier2path" />
+                </animateMotion>
+              </circle>
+              <circle r="8" fill="#fff" class="particle" id="hotP2" opacity="0">
+                <animateMotion
+                  id="hotA2"
+                  dur="3.2s"
+                  begin="indefinite"
+                  fill="freeze"
+                >
+                  <mpath href="#tier2path" />
+                </animateMotion>
+              </circle>
+            </svg>
+
+            <div class="node" style="left: 10%; top: 50%" id="n-shot">
+              <div class="card">
+                <span class="idx">01</span><span class="dot"></span>
+                <div class="ic">◫</div>
+                <h5>Screenshot Capture</h5>
+              </div>
+              <div class="tip">
+                Headless browser (Playwright) captures the candidate + a
+                matching reference from our genuine-site set.
+              </div>
+            </div>
+            <div class="node" style="left: 36.7%; top: 50%" id="n-visualsim">
+              <div class="card">
+                <span class="idx">02</span><span class="dot"></span>
+                <div class="ic">≈</div>
+                <h5>Visual Similarity</h5>
+              </div>
+              <div class="tip">
+                Perceptual hash for a fast pass, plus a pretrained CNN / CLIP
+                embedding for an accurate similarity score.
+              </div>
+            </div>
+            <div class="node" style="left: 63.3%; top: 50%" id="n-content">
+              <div class="card">
+                <span class="idx">03</span><span class="dot"></span>
+                <div class="ic">⌗</div>
+                <h5>Content / DOM</h5>
+              </div>
+              <div class="tip">
+                DOM structure, CSS class naming, login-form field names —
+                phishing kits reuse cloned HTML.
+              </div>
+            </div>
+            <div class="node" style="left: 90%; top: 50%" id="n-combine">
+              <div class="card">
+                <span class="idx">04</span><span class="dot"></span>
+                <div class="ic">Σ</div>
+                <h5>Combined Score</h5>
+              </div>
+              <div class="tip">
+                Merges the Tier 1 infrastructure score with the Tier 2
+                similarity score into one running probability.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- signature screenshot-diff visual -->
+        <div class="diff-panel reveal" id="diffPanel">
+          <div class="browser">
+            <div class="bar">
+              <span class="d"></span><span class="d"></span
+              ><span class="d"></span
+              ><span class="url">candidate — paynova-support.info</span>
+            </div>
+            <div class="canvas-mock" id="canvasCandidate">
+              <div class="logo-box"></div>
+              <div class="mockrow" style="top: 46px; width: 70%"></div>
+              <div class="mockrow" style="top: 64px; width: 50%"></div>
+              <div class="mockrow" style="top: 100px; width: 80%"></div>
+              <div class="mockrow" style="top: 118px; width: 60%"></div>
+              <div
+                class="match-box"
+                id="mbC1"
+                style="top: 14px; left: 10px; width: 62px; height: 22px"
+              ></div>
+              <div
+                class="match-box"
+                id="mbC2"
+                style="top: 94px; left: 10px; width: 200px; height: 32px"
+              ></div>
+              <div class="scan-sweep" id="sweepC" style="display: none"></div>
+            </div>
+          </div>
+          <div class="sim-readout">
+            <div class="pct" id="simPct">--%</div>
+            <div class="lbl">VISUAL SIMILARITY</div>
+          </div>
+          <div class="browser">
+            <div class="bar">
+              <span class="d"></span><span class="d"></span
+              ><span class="d"></span
+              ><span class="url">reference — paynova.co.in</span>
+            </div>
+            <div class="canvas-mock" id="canvasReference">
+              <div class="logo-box"></div>
+              <div class="mockrow" style="top: 46px; width: 70%"></div>
+              <div class="mockrow" style="top: 64px; width: 50%"></div>
+              <div class="mockrow" style="top: 100px; width: 80%"></div>
+              <div class="mockrow" style="top: 118px; width: 60%"></div>
+              <div
+                class="match-box"
+                id="mbR1"
+                style="top: 14px; left: 10px; width: 62px; height: 22px"
+              ></div>
+              <div
+                class="match-box"
+                id="mbR2"
+                style="top: 94px; left: 10px; width: 200px; height: 32px"
+              ></div>
+              <div class="scan-sweep" id="sweepR" style="display: none"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="scan-bar reveal">
+          <span class="lbl">AMBIGUOUS CASE:</span>
+          <div class="domain-btns" id="domainBtns"></div>
+          <button class="runbtn" id="runBtn" onclick="runScan()">
+            ▶ RUN TIER 2
+          </button>
+        </div>
+        <div class="status-line" id="statusLine">
+          Select an ambiguous candidate, then run Tier 2.
+        </div>
+      </section>
+
+      <!-- DECISION 2 + YOLO -->
+      <section id="decision2">
+        <div class="eyebrow reveal">Decision</div>
+        <h2 class="reveal">Still Unclear? Escalate to YOLO</h2>
+        <p class="lede reveal">
+          The most expensive check in the pipeline — triggered only for the
+          last, most ambiguous cases.
+        </p>
+
+        <div class="decision2-wrap reveal">
+          <div class="diamond2" id="diamond2">
+            <span>STILL UNCLEAR AFTER TIER 2?</span>
+          </div>
+          <div class="drop2"></div>
+        </div>
+
+        <div class="yolo-scene reveal" id="yoloScene">
+          <div class="yolo-frame">
+            <div class="bar">
+              <span class="d"></span><span class="d"></span
+              ><span class="d"></span
+              ><span class="url">candidate screenshot</span>
+            </div>
+            <div class="yolo-canvas">
+              <div
+                class="mockrow"
+                style="top: 70px; width: 70%; left: 24px"
+              ></div>
+              <div
+                class="mockrow"
+                style="top: 90px; width: 50%; left: 24px"
+              ></div>
+              <div class="yolo-box" id="yoloBox">
+                <span class="yolo-tag" id="yoloTag"
+                  >PayNova logo · 97% conf</span
+                >
+              </div>
+            </div>
+          </div>
+          <div class="yolo-caption" id="yoloCaption">
+            Object-detection model (YOLO) scans for known brand logos. A
+            verified logo on an unrelated, newly-registered domain is a
+            <b>strong standalone phishing indicator</b> — node marked
+            <span style="color: var(--amber)">last resort</span> in the pipeline
+            above.
+          </div>
+        </div>
+      </section>
+
+      <!-- FINAL DASHBOARD -->
+      <section id="final">
+        <div class="eyebrow reveal">Output</div>
+        <h2 class="reveal">Final Combined Probability</h2>
+        <div class="final-wrap reveal" id="finalWrap">
+          <div class="final-top">
+            <div class="final-score-block">
+              <div class="final-gauge" id="gaugeFinal">
+                <span class="fnum" id="gaugeFinalNum">0%</span>
+              </div>
+              <div class="final-verdict-text" id="finalVerdictText">
+                AWAITING SCAN
+                <span class="sub"
+                  >Combined Tier 1 + Tier 2 (+ YOLO) probability score</span
+                >
+              </div>
+            </div>
+          </div>
+          <div class="evidence-row">
+            <span class="evidence" id="ev-shot">▢ Screenshots</span>
+            <span class="evidence" id="ev-content">▢ Content / DOM</span>
+            <span class="evidence" id="ev-age">▢ Age Comparison</span>
+            <span class="evidence" id="ev-logo">▢ Detected Logos</span>
+          </div>
+          <div class="export-row">
+            <span class="export-btn">⇩ Export CSV</span>
+            <span class="export-btn">⇩ Export JSON</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- FOOTER STRIPS -->
+      <section id="refs">
+        <div class="strip-title">Datasets &amp; Models Referenced</div>
+        <div class="tag-row">
+          <span class="tag-chip"
+            >Kaggle — Web Page Phishing Detection Dataset</span
+          >
+          <span class="tag-chip">UCI — Phishing Websites Dataset</span>
+          <span class="tag-chip">PhishTank (live verified URLs)</span>
+          <span class="tag-chip">WhoisXML (WHOIS / RDAP)</span>
+          <span class="tag-chip">HuggingFace CNN / CLIP embeddings</span>
+          <span class="tag-chip">YOLO logo detection</span>
+        </div>
+
+        <div class="future-card">
+          <span class="fbadge">FUTURE SCOPE</span>
+          <div>
+            <h5>RAG-Based Deep Site Analysis</h5>
+            <p>
+              Beyond the prototype: a Retrieval-Augmented Generation module that
+              deep-scrapes a suspected domain — pages, scripts, form flows — and
+              reasons over it to identify credential-harvesting flows,
+              obfuscated redirects, and cloned checkout/login sequences.
+              Produces a human-readable, evidence-backed case for takedown or
+              law-enforcement reporting.
+            </p>
+          </div>
+        </div>
+
+        <a class="backlink" href="2 - layer1.html">← Back to Layer 1</a>
+      </section>
+
+      <footer>CHA-46 · SIH 2026 · CHARUSAT DEPSTAR — Layer 2 of 2</footer>
+    </div>
+
+    <script>
+      const clockEl = document.getElementById("clock");
+      setInterval(() => {
+        clockEl.textContent = new Date().toLocaleTimeString("en-GB");
+      }, 1000);
+
+      const cvs = document.getElementById("bgfx");
+      const ctx = cvs.getContext("2d");
+      let W,
+        H,
+        pts = [];
+      function resize() {
+        W = cvs.width = innerWidth;
+        H = cvs.height = innerHeight;
+        pts = Array.from({ length: Math.min(70, Math.floor(W / 22)) }, () => ({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          vx: (Math.random() - 0.5) * 0.18,
+          vy: (Math.random() - 0.5) * 0.18,
+          r: Math.random() * 1.4 + 0.4,
+        }));
+      }
+      resize();
+      addEventListener("resize", resize);
+      function draw() {
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = "rgba(169,139,255,0.5)";
+        pts.forEach((p) => {
+          p.x += p.vx;
+          p.y += p.vy;
+          if (p.x < 0) p.x = W;
+          if (p.x > W) p.x = 0;
+          if (p.y < 0) p.y = H;
+          if (p.y > H) p.y = 0;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, 7);
+          ctx.fill();
+        });
+        for (let i = 0; i < pts.length; i++)
+          for (let j = i + 1; j < pts.length; j++) {
+            const dx = pts[i].x - pts[j].x,
+              dy = pts[i].y - pts[j].y,
+              d = dx * dx + dy * dy;
+            if (d < 9000) {
+              ctx.strokeStyle =
+                "rgba(169,139,255," + 0.06 * (1 - d / 9000) + ")";
+              ctx.beginPath();
+              ctx.moveTo(pts[i].x, pts[i].y);
+              ctx.lineTo(pts[j].x, pts[j].y);
+              ctx.stroke();
+            }
+          }
+        requestAnimationFrame(draw);
+      }
+      draw();
+
+      const io = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((e) => {
+            if (e.isIntersecting) {
+              e.target.classList.add("in");
+            }
+          });
+        },
+        { threshold: 0.2 },
+      );
+      document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+
+      // ---------- scenarios ----------
+      const scenarios = {
+        resolved: {
+          domain: "paynova-support.info",
+          finalScore: 14,
+          verdict: "GENUINE",
+          yolo: false,
+        },
+        yolo: {
+          domain: "paynova.app-login.net",
+          finalScore: 95,
+          verdict: "PHISHING",
+          yolo: true,
+        },
+      };
+      let selected = "yolo";
+      document.getElementById("arrivalDomain").textContent =
+        scenarios[selected].domain;
+      const dbtns = document.getElementById("domainBtns");
+      Object.entries(scenarios).forEach(([key, s]) => {
+        const b = document.createElement("button");
+        b.className = "dbtn" + (key === selected ? " sel" : "");
+        b.textContent = s.domain;
+        b.onclick = () => {
+          selected = key;
+          document
+            .querySelectorAll(".dbtn")
+            .forEach((x) => x.classList.remove("sel"));
+          b.classList.add("sel");
+          document.getElementById("arrivalDomain").textContent = s.domain;
+        };
+        dbtns.appendChild(b);
+      });
+
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const l2nodes = ["n-shot", "n-visualsim", "n-content", "n-combine"];
+
+      function setGauge(id, numid, pct, color, pctSuffix) {
+        const g = document.getElementById(id);
+        g.style.setProperty("--deg", pct * 3.6 + "deg");
+        g.style.setProperty("--gc", color);
+        document.getElementById(numid).textContent = pctSuffix
+          ? pct + "%"
+          : pct;
+      }
+
+      let running = false;
+      async function runScan() {
+        if (running) return;
+        running = true;
+        const btn = document.getElementById("runBtn");
+        btn.disabled = true;
+        const status = document.getElementById("statusLine");
+        const s = scenarios[selected];
+
+        // reset
+        l2nodes.forEach((id) =>
+          document.getElementById(id).classList.remove("scanning", "done"),
+        );
+        document.getElementById("diamond2").classList.remove("lit");
+        document.getElementById("yoloBox").classList.remove("show");
+        ["mbC1", "mbC2", "mbR1", "mbR2"].forEach((id) =>
+          document.getElementById(id).classList.remove("show"),
+        );
+        document.getElementById("sweepC").style.display = "none";
+        document.getElementById("sweepR").style.display = "none";
+        document.getElementById("simPct").textContent = "--%";
+        ["ev-shot", "ev-content", "ev-age", "ev-logo"].forEach((id) =>
+          document.getElementById(id).classList.remove("on"),
+        );
+        setGauge("gaugeFinal", "gaugeFinalNum", 0, "var(--dim-2)", true);
+        document.getElementById("finalVerdictText").innerHTML =
+          'SCANNING…<span class="sub">Combined Tier 1 + Tier 2 (+ YOLO) probability score</span>';
+        document.getElementById("finalVerdictText").style.color = "var(--text)";
+
+        status.innerHTML = `<span class="live">● LIVE</span> resuming <b>${s.domain}</b> — Tier 2 engaged…`;
+        document
+          .getElementById("pipeline2")
+          .scrollIntoView({ behavior: "smooth", block: "center" });
+        await sleep(500);
+
+        const hotP = document.getElementById("hotP2");
+        hotP.setAttribute("opacity", "1");
+        document.getElementById("hotA2").beginElement();
+
+        for (let i = 0; i < l2nodes.length; i++) {
+          await sleep(560);
+          const el = document.getElementById(l2nodes[i]);
+          el.classList.add("scanning");
+          if (l2nodes[i] === "n-shot") {
+            document.getElementById("sweepC").style.display = "block";
+            document.getElementById("sweepR").style.display = "block";
+            document.getElementById("ev-shot").classList.add("on");
+          }
+          if (l2nodes[i] === "n-visualsim") {
+            ["mbC1", "mbR1"].forEach((id) =>
+              document.getElementById(id).classList.add("show"),
+            );
+            let pct = 40;
+            const target = s.yolo ? 58 : 91;
+            const timer = setInterval(() => {
+              pct += 2;
+              document.getElementById("simPct").textContent =
+                Math.min(pct, target) + "%";
+              if (pct >= target) clearInterval(timer);
+            }, 40);
+          }
+          if (l2nodes[i] === "n-content") {
+            ["mbC2", "mbR2"].forEach((id) =>
+              document.getElementById(id).classList.add("show"),
+            );
+            document.getElementById("ev-content").classList.add("on");
+          }
+          if (l2nodes[i] === "n-combine") {
+            document.getElementById("ev-age").classList.add("on");
+          }
+          await sleep(280);
+          el.classList.add("done");
+          el.classList.remove("scanning");
+        }
+        hotP.setAttribute("opacity", "0");
+        document.getElementById("sweepC").style.display = "none";
+        document.getElementById("sweepR").style.display = "none";
+
+        status.innerHTML = `Tier 2 combined score updated — checking if still ambiguous…`;
+        document
+          .getElementById("decision2")
+          .scrollIntoView({ behavior: "smooth", block: "center" });
+        await sleep(700);
+        document.getElementById("diamond2").classList.add("lit");
+        await sleep(500);
+
+        if (s.yolo) {
+          status.innerHTML = `<span class="live">● LIVE</span> Still unclear — escalating to YOLO logo detection…`;
+          await sleep(700);
+          document.getElementById("yoloBox").classList.add("show");
+          document.getElementById("ev-logo").classList.add("on");
+          await sleep(600);
+        } else {
+          status.innerHTML = `Tier 2 resolved it confidently — YOLO fallback not triggered.`;
+          await sleep(600);
+        }
+
+        document
+          .getElementById("final")
+          .scrollIntoView({ behavior: "smooth", block: "center" });
+        await sleep(500);
+        const fcolor = s.verdict === "GENUINE" ? "var(--green)" : "var(--red)";
+        for (
+          let v = 0;
+          v <= s.finalScore;
+          v += Math.max(1, Math.ceil(s.finalScore / 24))
+        ) {
+          setGauge(
+            "gaugeFinal",
+            "gaugeFinalNum",
+            Math.min(v, s.finalScore),
+            fcolor,
+            true,
+          );
+          await sleep(26);
+        }
+        setGauge("gaugeFinal", "gaugeFinalNum", s.finalScore, fcolor, true);
+        const fv = document.getElementById("finalVerdictText");
+        fv.style.color = fcolor;
+        fv.innerHTML = `${s.verdict} <span class="sub">Combined Tier 1 + Tier 2${s.yolo ? " + YOLO" : ""} probability score</span>`;
+
+        status.innerHTML = `Pipeline complete — <b>${s.domain}</b> → <b>${s.verdict}</b> (${s.finalScore}% combined probability).`;
+        btn.disabled = false;
+        running = false;
+      }
+    </script>
+  </body>
+</html>
