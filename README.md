@@ -20,3 +20,6 @@ Then open `http://localhost:3000`.
 
 - No `<canvas>` background effects or animated SVG motion paths — kept intentionally lightweight per the styling brief.
 - Colors use Tailwind's default palette (slate base, teal accent for Layer 1, violet accent for Layer 2) instead of the original dark/neon theme.
+
+<!--TRACKER_START-->
+<!--TRACKER_END-->
